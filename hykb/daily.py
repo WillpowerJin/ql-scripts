@@ -8,14 +8,22 @@ new Env('好游快爆爆米花');
 
 纯协议，不碰真机、不碰浏览器。
 
-环境变量：
+覆盖：
+  爆米花活动  浇水 / 收割 / 播种 / 玉米转爆米花 / 买种子
+  每日任务    小游戏 / 分享 / 答题 / 开App / 游戏分类 / 快玩
+  爆爆口令    自动拉当天口令 + 提交
+  爆爆战令    任务经验值 + 等级奖励
+  爆友等级    每日爆友分任务（只领不花钱的）
+  好友互动    偷玉米
+
+青龙环境变量（账号）：
   HYKB_ACCOUNTS  推荐。JSON 数组
-    [{"name":"主号","cookie":"scookie的值"}]
-  HYKB_COOKIE    兼容旧脚本。scookie值，多账号用 & 或换行分隔
+    [{"name":"主号","cookie":"scookie 的值"}]
+  HYKB_COOKIE    兼容。scookie 值，多账号用 & 或换行分隔
     （⚠️ 是活动请求表单里的 scookie 参数，不是浏览器 Cookie 头）
 
 可选：
-  HYKB_SAFE              1=安全模式（慢但稳）；0=快
+  HYKB_SAFE              1=安全模式（默认，慢但稳）；0=快
   HYKB_FARM_ROUNDS       快玩重复领取轮数，默认 0（关）
   HYKB_WAIT_SECONDS      阶段 A→B 等待秒，默认 345（小游戏 5 分钟）
   HYKB_ANSWER_BANK       答题答案本路径，默认脚本目录 hykb_answers.json
@@ -35,6 +43,9 @@ new Env('好游快爆爆米花');
   3. 每个请求之间随机 4~12 秒，任务组之间 15~40 秒
 """
 
+from __future__ import annotations
+
+import argparse
 import hashlib
 import json
 import logging
@@ -62,50 +73,238 @@ DEFAULT_BARK_SERVER = "https://api.day.app"
 UA = (
     "Mozilla/5.0 (Linux; Android 13; M2012K11AC Build/TKQ1.220829.002; wv) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.166 "
-    "Mobile Safari/537.36 Androidkb/1.5.7.005(android;M2012K11AC;13;1080x2320;WiFi);"
+    "Mobile Safari/537.36Androidkb/1.5.7.005(android;M2012K11AC;13;1080x2320;WiFi);"
     "@4399_sykb_android_activity@"
 )
 VER = "1.5.7.005"
-WAIT = 5 * 60 + 45  # 345 seconds default
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-BANK_PATH = os.environ.get("HYKB_ANSWER_BANK") or os.path.join(HERE, "hykb_answers.json")
 
 # 数美设备指纹：从 App 的 JS 桥里掏出来的固定值
-DEFAULT_SMID = "BTtcR2aIFMC8F3lmYNy281vb7d19hukr911jQjgcw6Nck7t/w9411BzuL5MINxfNuEq+omH1j5rlxkaI5yr/YIQ=="
+DEFAULT_SMID = (
+    "BTtcR2aIFMC8F3lmYNy281vb7d19hukr911jQjgcw6Nck7t/w9411BzuL5MINxfNuEq+"
+    "omH1j5rlxkaI5yr/YIQ=="
+)
 
 # 爆友分任务 id（已剔除会花资源的那几条）
 BYF_TASKS = [1, 2, 6, 7, 8, 141, 71, 10, 15, 16, 74, 75, 76,
              129, 130, 131, 14, 98, 99, 100, 101, 102, 122, 103]
 
-# ===== 安全模式 =====
-SAFE = True
 REQ_JITTER = (4.0, 12.0)
 TASK_GAP = (15.0, 40.0)
 START_JITTER = (0, 150)
 
+# 全局安全模式，由 main() 按配置设置（脚本按账号串行执行）
+SAFE = True
+
 logger = logging.getLogger("hykb")
 
 
-def log(msg, tag=""):
+# ---------------------------------------------------------------------------
+# 配置
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Account:
+    name: str
+    cookie: str = ""  # 活动请求里的 scookie 值
+
+    def normalize(self) -> None:
+        raw = (self.cookie or "").strip()
+        if raw.lower().startswith("scookie="):
+            raw = raw.split("=", 1)[1].strip()
+        if raw.lower().startswith("cookie:"):
+            raw = raw.split(":", 1)[1].strip()
+        self.cookie = raw
+        if not self.name:
+            self.name = "account"
+
+
+@dataclass
+class NotifyConfig:
+    bark_url: str = ""
+    bark_key: str = ""
+    bark_server: str = DEFAULT_BARK_SERVER
+    bark_group: str = "好游快爆"
+    bark_sound: str = ""
+    bark_icon: str = ""
+    bark_level: str = ""
+    serverchan_key: str = ""
+    webhook_url: str = ""
+
+    def enabled(self) -> bool:
+        return bool(
+            self.bark_url or self.bark_key or self.serverchan_key or self.webhook_url
+        )
+
+
+@dataclass
+class AppConfig:
+    accounts: list[Account] = field(default_factory=list)
+    safe: bool = True
+    farm_rounds: int = 0
+    wait_seconds: int = 345
+    timeout: int = 20
+    answer_bank: str = ""
+    smid: str = DEFAULT_SMID
+    inter_account_delay: int = 10
+    notify: NotifyConfig = field(default_factory=NotifyConfig)
+
+
+def _env(name: str, default: str = "") -> str:
+    return (os.getenv(name) or default).strip()
+
+
+def _env_bool(name: str, default: bool = False) -> bool:
+    v = _env(name)
+    if not v:
+        return default
+    return v.lower() in ("1", "true", "yes", "on", "y")
+
+
+def _split_multi(value: str) -> list[str]:
+    return [x.strip() for x in re.split(r"[&\n]", value or "") if x.strip()]
+
+
+def load_notify_from_env() -> NotifyConfig:
+    bark_url = _env("BARK_URL") or _env("BARK_PUSH")
+    bark_key = _env("BARK_KEY") or _env("BARK_DEVICE_KEY")
+    if bark_url and not bark_url.startswith("http"):
+        bark_key = bark_key or bark_url
+        bark_url = ""
+    return NotifyConfig(
+        bark_url=bark_url,
+        bark_key=bark_key,
+        bark_server=_env("BARK_SERVER", DEFAULT_BARK_SERVER).rstrip("/"),
+        bark_group=_env("BARK_GROUP", "好游快爆"),
+        bark_sound=_env("BARK_SOUND"),
+        bark_icon=_env("BARK_ICON"),
+        bark_level=_env("BARK_LEVEL"),
+        serverchan_key=_env("SERVERCHAN_KEY") or _env("PUSH_KEY"),
+        webhook_url=_env("WEBHOOK_URL"),
+    )
+
+
+def load_accounts_from_env() -> list[Account]:
+    raw = _env("HYKB_ACCOUNTS")
+    if raw:
+        data = json.loads(raw)
+        out: list[Account] = []
+        for i, item in enumerate(data, 1):
+            acc = Account(
+                name=str(item.get("name") or f"账号{i}"),
+                cookie=str(item.get("cookie") or item.get("scookie") or ""),
+            )
+            acc.normalize()
+            out.append(acc)
+        return out
+
+    raw = _env("HYKB_COOKIE") or _env("HYKB_SCOOKIE") or _env("hykb_cookie")
+    out = []
+    for i, block in enumerate(_split_multi(raw), 1):
+        acc = Account(name=f"账号{i}", cookie=block)
+        acc.normalize()
+        out.append(acc)
+    return out
+
+
+def load_config_from_env() -> Optional[AppConfig]:
+    accounts = load_accounts_from_env()
+    if not accounts:
+        return None
+    try:
+        farm_rounds = int(_env("HYKB_FARM_ROUNDS", "0") or 0)
+    except ValueError:
+        farm_rounds = 0
+    try:
+        wait_seconds = int(_env("HYKB_WAIT_SECONDS", "345") or 345)
+    except ValueError:
+        wait_seconds = 345
+    return AppConfig(
+        accounts=accounts,
+        safe=_env_bool("HYKB_SAFE", True),
+        farm_rounds=max(0, farm_rounds),
+        wait_seconds=max(0, wait_seconds),
+        timeout=int(_env("HYKB_TIMEOUT", "20") or 20),
+        answer_bank=_env("HYKB_ANSWER_BANK"),
+        smid=_env("HYKB_SMID", DEFAULT_SMID),
+        inter_account_delay=int(_env("HYKB_INTER_ACCOUNT_DELAY", "10") or 10),
+        notify=load_notify_from_env(),
+    )
+
+
+def load_config_yaml(path: Path) -> AppConfig:
+    try:
+        import yaml
+    except ImportError as e:
+        raise ImportError("本地 yaml 配置需要 PyYAML：pip install PyYAML") from e
+    if not path.is_file():
+        raise FileNotFoundError(f"配置文件不存在: {path}")
+    raw: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+
+    accounts: list[Account] = []
+    for i, item in enumerate(raw.get("accounts") or []):
+        if not isinstance(item, dict):
+            raise ValueError(f"accounts[{i}] 格式错误")
+        acc = Account(
+            name=str(item.get("name") or f"账号{i + 1}"),
+            cookie=str(item.get("cookie") or item.get("scookie") or ""),
+        )
+        acc.normalize()
+        if not acc.cookie:
+            raise ValueError(f"账号 [{acc.name}] 未配置 cookie（scookie）")
+        accounts.append(acc)
+    if not accounts:
+        raise ValueError("配置中 accounts 为空")
+
+    n = raw.get("notify") or {}
+    env_notify = load_notify_from_env()
+    notify = NotifyConfig(
+        bark_url=env_notify.bark_url or str(n.get("bark_url") or ""),
+        bark_key=env_notify.bark_key or str(n.get("bark_key") or ""),
+        bark_server=str(n.get("bark_server") or env_notify.bark_server or DEFAULT_BARK_SERVER).rstrip("/"),
+        bark_group=env_notify.bark_group if _env("BARK_GROUP") else str(n.get("bark_group") or "好游快爆"),
+        bark_sound=env_notify.bark_sound or str(n.get("bark_sound") or ""),
+        bark_icon=env_notify.bark_icon or str(n.get("bark_icon") or ""),
+        bark_level=env_notify.bark_level or str(n.get("bark_level") or ""),
+        serverchan_key=env_notify.serverchan_key or str(n.get("serverchan_key") or ""),
+        webhook_url=env_notify.webhook_url or str(n.get("webhook_url") or ""),
+    )
+
+    return AppConfig(
+        accounts=accounts,
+        safe=_env_bool("HYKB_SAFE", bool(raw.get("safe", True))),
+        farm_rounds=int(_env("HYKB_FARM_ROUNDS") or raw.get("farm_rounds") or 0),
+        wait_seconds=int(_env("HYKB_WAIT_SECONDS") or raw.get("wait_seconds") or 345),
+        timeout=int(_env("HYKB_TIMEOUT") or raw.get("timeout") or 20),
+        answer_bank=_env("HYKB_ANSWER_BANK") or str(raw.get("answer_bank") or ""),
+        smid=_env("HYKB_SMID") or str(raw.get("smid") or DEFAULT_SMID),
+        inter_account_delay=int(_env("HYKB_INTER_ACCOUNT_DELAY") or raw.get("inter_account_delay") or 10),
+        notify=notify,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 通用
+# ---------------------------------------------------------------------------
+
+def log(msg: str, tag: str = "") -> None:
     if tag:
         logger.info("[%s] %s", tag, msg)
     else:
         logger.info("%s", msg)
 
 
-def nap(sec, extra=None):
+def nap(sec: float, extra: Optional[float] = None) -> None:
     if SAFE:
         sec = sec + (extra if extra is not None else random.uniform(*REQ_JITTER))
     time.sleep(max(sec, 0.3))
 
 
-def tgap():
+def tgap() -> None:
     if SAFE:
         time.sleep(random.uniform(*TASK_GAP))
 
 
-def fetch_miling():
+def fetch_miling() -> str:
     """从快爆工具页接口拉今天的爆爆口令"""
     try:
         r = requests.post(
@@ -114,7 +313,8 @@ def fetch_miling():
             headers={"User-Agent": UA,
                      "Referer": "https://www.onebiji.com/hykb_tools/miling/mrkl/preview.php?immgj=1",
                      "X-Requested-With": "XMLHttpRequest"},
-            timeout=20)
+            timeout=20,
+        )
         j = r.json()
         if j.get("status") == "ok":
             return ((j.get("today_miling") or {}).get("miling") or "").strip()
@@ -123,23 +323,23 @@ def fetch_miling():
     return ""
 
 
-def load_bank():
+def load_bank(path: str) -> dict[str, str]:
     try:
-        with open(BANK_PATH, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return {}
 
 
-def save_bank(bank):
+def save_bank(path: str, bank: dict[str, str]) -> None:
     try:
-        with open(BANK_PATH, "w", encoding="utf-8") as f:
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(bank, f, ensure_ascii=False, indent=1)
     except Exception:
         pass
 
 
-def _num(value):
+def _num(value: Any) -> Optional[float]:
     if value is None or value == "":
         return None
     try:
@@ -148,12 +348,12 @@ def _num(value):
         return None
 
 
-def _fmt_num(value):
+def _fmt_num(value: Any) -> str:
     n = _num(value)
     return f"{n:g}" if n is not None else "-"
 
 
-def snapshot(cfg):
+def snapshot(cfg: dict[str, Any]) -> dict[str, Any]:
     return {
         "baomihua": _num(cfg.get("baomihua")),
         "seed": _num(cfg.get("seed")),
@@ -162,10 +362,16 @@ def snapshot(cfg):
     }
 
 
-class Corn:
-    def __init__(self, scookie, tag=""):
-        self.scookie = scookie.strip()
-        self.tag = tag
+# ---------------------------------------------------------------------------
+# 好游快爆客户端
+# ---------------------------------------------------------------------------
+
+class HykbClient:
+    def __init__(self, account: Account, cfg: AppConfig, tag: str = ""):
+        self.account = account
+        self.cfg = cfg
+        self.tag = tag or account.name
+        self.scookie = account.cookie.strip()
         self.s = requests.Session()
         self.s.headers.update({
             "User-Agent": UA,
@@ -180,8 +386,8 @@ class Corn:
         self.enter_time = 0
         self.token_name = "token"
         self.token_value = "default"
-        self.nick = tag
-        self.cfg = {}
+        self.nick = self.tag
+        self.cfg_data: dict[str, Any] = {}
         self.share_ok = 0
         self.dati_ok = 0
         self.kouling_ok = 0
@@ -189,12 +395,13 @@ class Corn:
         self.season_got = 0
         self.season_level = None
         self.season_score = None
-        self.byf = None
+        self.byf_value = None
         self.byf_level = None
         self.byf_today = None
 
-    def load_page(self):
-        r = self.s.get(BASE + "index.php?imm=0", timeout=25)
+    # ---------- 页面 ----------
+    def load_page(self) -> bool:
+        r = self.s.get(BASE + "index.php?imm=0", timeout=self.cfg.timeout)
         self.html = r.text
         m1 = re.search(r'pageToken\s*=\s*"([^"]+)"', self.html)
         m2 = re.search(r'pageRandomStr\s*=\s*"([^"]+)"', self.html)
@@ -207,11 +414,11 @@ class Corn:
         self.enter_time = server_ms
         return True
 
-    def discover(self):
+    def discover(self) -> dict[str, Any]:
         h = self.html
 
-        def pick(fn):
-            ids = set()
+        def pick(fn: str) -> list[int]:
+            ids: set[int] = set()
             for m in re.finditer(rf'onclick="Daily\.{fn}\(', h):
                 tag_start = h.rfind("<a", max(0, m.start() - 600), m.start())
                 tag = h[tag_start if tag_start > 0 else 0: m.end() + 220]
@@ -238,11 +445,12 @@ class Corn:
             "yuyue": [(i, titles.get(str(i), "")) for i in yids],
         }
 
-    def _params(self, ac, **kw):
+    # ---------- 请求 ----------
+    def _params(self, ac: str, **kw: Any) -> dict[str, Any]:
         tt = int(time.time() * 1000) + self.time_diff
         sign = hashlib.md5(
             f"{self.page_token}|{self.random_str}|{tt}|visitV2".encode()).hexdigest()[:10]
-        p = {
+        p: dict[str, Any] = {
             "ac": ac, "r": f"{random.random()}",
             self.token_name: self.token_value,
             "token_version": "v2", "page_token": self.page_token,
@@ -254,31 +462,36 @@ class Corn:
         p.update(kw)
         return p
 
-    def post(self, ajax, ac, **kw):
+    def post(self, ajax: str, ac: str, **kw: Any) -> dict[str, Any]:
         try:
-            return self.s.post(BASE + ajax, data=self._params(ac, **kw), timeout=15).json()
+            return self.s.post(
+                BASE + ajax, data=self._params(ac, **kw), timeout=self.cfg.timeout
+            ).json()
         except Exception as e:
             return {"key": "error", "msg": str(e)[:100]}
 
-    def ling(self, ac, tid):
+    def ling(self, ac: str, tid: int) -> dict[str, Any]:
+        # 活动 JS 里所有 Daily*Ling 都会带 smdeviceid: shumeiDeviceid，
+        # 不传会被服务端判为任务未完成/风控。
         return self.post("ajax_daily.php", ac, id=tid, VersionCode="100000000",
-                         smdeviceid="", verison=VER)
+                         smdeviceid=self.cfg.smid, verison=VER)
 
-    def login(self):
+    # ---------- 基础业务 ----------
+    def login(self) -> dict[str, Any]:
         d = self.post("ajax.php", "login")
         cfg = d.get("config") or {}
         if isinstance(cfg, dict):
-            self.cfg = cfg
+            self.cfg_data = cfg
             self.nick = cfg.get("nickname") or self.nick
             if cfg.get("token_name"):
                 self.token_name, self.token_value = cfg["token_name"], cfg["token_value"]
         return d
 
-    def harvest(self):
+    def harvest(self) -> dict[str, Any]:
         return self.post("ajax_plant.php", "Harvest")
 
-    def plant(self, corn_id=None):
-        cid = corn_id or self.cfg.get("next_seed_id") or 1
+    def plant(self, corn_id: Optional[int] = None) -> dict[str, Any]:
+        cid = corn_id or self.cfg_data.get("next_seed_id") or 1
         r = self.post("ajax_plant.php", "Plant", corn_id=cid)
         if str(r.get("key")) == "502":
             for alt in (1, 2, 3, 4):
@@ -290,10 +503,13 @@ class Corn:
                 nap(1)
         return r
 
-    def sign(self):
-        return self.post("ajax_sign.php", "Sign")
+    def sign(self) -> dict[str, Any]:
+        # 现网 sign.js：Sign 必带 smdeviceid + OpenAutoSign（页面上的自动签到开关）
+        return self.post("ajax_sign.php", "Sign", smdeviceid=self.cfg.smid,
+                         OpenAutoSign="close", verison=VER)
 
-    def produce_all(self):
+    # 玉米 → 爆米花
+    def produce_all(self) -> Optional[dict[str, Any]]:
         try:
             cfg = self.login().get("config") or {}
             corn = int(cfg.get("corn") or 0)
@@ -309,7 +525,7 @@ class Corn:
             pass
         return None
 
-    def harvest_plant(self):
+    def harvest_plant(self) -> str:
         h = self.harvest()
         nap(2)
         p = self.plant()
@@ -318,7 +534,8 @@ class Corn:
         extra = f"/产爆米花+{pr.get('add_bmh')}" if pr else ""
         return f"收割{h.get('key')}/播种{p.get('key')}{extra}"
 
-    def buy_seeds(self, keep=5, max_buy=6):
+    # ---------- 商店买种子 ----------
+    def buy_seeds(self, keep: int = 5, max_buy: int = 6) -> int:
         try:
             cfg = self.login().get("config") or {}
             have = int(cfg.get("seed") or 0)
@@ -357,7 +574,8 @@ class Corn:
             log("买种子异常：" + traceback.format_exc(limit=1), self.tag)
             return 0
 
-    def buy_seed(self):
+    def buy_seed(self) -> Optional[dict[str, Any]]:
+        """活动内经验值兑换种子（要富余经验值，基本够不着，留着兜底）"""
         try:
             cfg = self.login().get("config") or {}
             if int(cfg.get("seed") or 0) > 0:
@@ -377,8 +595,10 @@ class Corn:
             pass
         return None
 
-    def claim(self, ac, tid, name="", got=None):
-        r = self.post("ajax_daily.php", ac, id=tid)
+    # ---------- 每日任务 ----------
+    def claim(self, ac: str, tid: int, name: str = "",
+              got: Optional[list[str]] = None) -> Any:
+        r = self.ling(ac, tid)
         k = str(r.get("key"))
         if k == "ok":
             line = f"{name or ac}#{tid} 成熟度+{r.get('reward_csd_num')} 爆米花+{r.get('reward_bmh_num')}"
@@ -393,7 +613,7 @@ class Corn:
             return self.claim(ac, tid, name, got)
         return k, r
 
-    def farm(self, rounds, tid=3806):
+    def farm(self, rounds: int, tid: int = 3806) -> int:
         got = 0
         for _ in range(rounds):
             r = self.ling("DailyKuaiwanGameLing", tid)
@@ -405,21 +625,29 @@ class Corn:
             nap(1.5)
         return got
 
-    def share_task(self, tid):
+    def share_task(self, tid: int) -> str:
         r = self.post("ajax_daily.php", "DailyShare", id=tid, onlyc=0)
         k = str(r.get("key"))
         if k == "2001":
             return "已领过"
         if k != "2002":
             return f"分享信息异常 {k}"
-        st = r.get("share_type") or "allnoweibo"
-        cb = self.post("ajax_daily.php", "DailyShareCallback", id=tid, mode=st, source="ds")
+        st = r.get("share_mode") or r.get("share_type") or "allnoweibo"
+        # 现网 daily.js：有回调走 source=ds（需要 App 分享回调），
+        # 微信无回调走 source=wxsct（倒计时后服务端直接标记分享成功）。
+        # 纯协议没有 App 回调，先按 wxsct 提交；失败再试 ds。
+        nap(3)
+        cb = self.post("ajax_daily.php", "DailyShareCallback",
+                       id=tid, mode=st, source="wxsct")
+        if str(cb.get("key")) != "ok":
+            cb = self.post("ajax_daily.php", "DailyShareCallback",
+                           id=tid, mode=st, source="ds")
         if str(cb.get("key")) != "ok":
             return f"回调失败 {cb.get('key')}"
         lg = self.ling("DailyShareLing", tid)
         return "ok" if str(lg.get("key")) == "ok" else f"领奖失败 {lg.get('key')}"
 
-    def dati(self, tid=7, bank=None):
+    def dati(self, tid: int = 7, bank: Optional[dict[str, str]] = None) -> str:
         q = self.post("ajax_daily.php", "DailyDati", id=tid)
         k = str(q.get("key"))
         if k == "2001":
@@ -443,7 +671,7 @@ class Corn:
                 log(f"答题错了，正确答案「{right}」，剩 {r.get('sy_dati_num')} 次", self.tag)
                 if right and title:
                     bank[title] = right
-                    save_bank(bank)
+                    save_bank(self.cfg.answer_bank, bank)
                 if not right:
                     return "没拿到正确答案"
                 nap(1)
@@ -452,18 +680,21 @@ class Corn:
         if str(r.get("key")) != "ok":
             return f"答题失败 {r.get('key')} {r.get('info', '')}"
         nap(1)
-        lg = self.post("ajax_daily.php", "DailyDatiLing", id=tid, smdeviceid="", verison=VER)
+        lg = self.post("ajax_daily.php", "DailyDatiLing", id=tid,
+                       smdeviceid=self.cfg.smid, verison=VER)
         if str(lg.get("key")) == "2005":
             self.harvest_plant()
             nap(2)
-            lg = self.post("ajax_daily.php", "DailyDatiLing", id=tid, smdeviceid="", verison=VER)
+            lg = self.post("ajax_daily.php", "DailyDatiLing", id=tid,
+                           smdeviceid=self.cfg.smid, verison=VER)
         return "ok" if str(lg.get("key")) == "ok" else f"领奖失败 {lg.get('key')}"
 
-    def secretorder(self, code):
+    # ---------- 爆爆口令 ----------
+    def secretorder(self, code: str) -> dict[str, Any]:
         return self.post("ajax_more.php", "Secretorder",
-                         miling=code, smdeviceid=self.smid, verison=VER)
+                         miling=code, smdeviceid=self.cfg.smid, verison=VER)
 
-    def kouling(self):
+    def kouling(self) -> str:
         try:
             code = fetch_miling()
             if not code:
@@ -478,8 +709,9 @@ class Corn:
         except Exception:
             return "口令异常：" + traceback.format_exc(limit=1)
 
-    def season(self):
-        got = []
+    # ---------- 爆爆战令 ----------
+    def season(self) -> list[str]:
+        got: list[str] = []
         try:
             for tag in (1, 2, 3, 4):
                 for _ in range(6):
@@ -500,6 +732,8 @@ class Corn:
                     tgap()
 
             init = self.post("ajax_season.php", "seasonManualInit")
+            self.season_level = init.get("user_level")
+            self.season_score = init.get("user_score")
             for lv, st in (init.get("user_prize_data") or {}).items():
                 if st != "completed":
                     continue
@@ -515,11 +749,12 @@ class Corn:
             log("战令异常：" + traceback.format_exc(limit=1), self.tag)
         return got
 
-    def bdt(self, ac, **kw):
+    # ---------- 爆友等级 ----------
+    def bdt(self, ac: str, **kw: Any) -> dict[str, Any]:
         d = {"ac": ac, "r": random.random(), "scookie": self.scookie}
         d.update(kw)
         try:
-            r = requests.post(BDT, data=d, timeout=20, headers={
+            r = requests.post(BDT, data=d, timeout=self.cfg.timeout, headers={
                 "User-Agent": UA,
                 "Referer": "https://huodong3.3839.com/n/hykb/baoyoudiantang2026/index.php",
                 "X-Requested-With": "XMLHttpRequest"})
@@ -527,8 +762,8 @@ class Corn:
         except Exception:
             return {"key": "error"}
 
-    def byf(self):
-        got = []
+    def byf(self) -> list[str]:
+        got: list[str] = []
         try:
             for tid in BYF_TASKS:
                 r = self.bdt("lingQuRenWu", id=tid, type=0, t=random.random())
@@ -547,13 +782,17 @@ class Corn:
 
             c = (self.bdt("login").get("config") or {})
             if c:
+                self.byf_value = c.get("byf")
+                self.byf_level = c.get("level")
+                self.byf_today = f"{c.get('daily_byf_earned')}/{c.get('daily_byf_total')}"
                 log(f"爆友分 {c.get('byf')}（今日 {c.get('daily_byf_earned')}/"
                     f"{c.get('daily_byf_total')}） 等级 Lv{c.get('level')}", self.tag)
         except Exception:
             log("爆友分异常：" + traceback.format_exc(limit=1), self.tag)
         return got
 
-    def steal_corn(self, times=5, max_try=15):
+    # ---------- 偷玉米 ----------
+    def steal_corn(self, times: int = 5, max_try: int = 15) -> int:
         try:
             r = self.post("ajax_interactive.php", "iafInit")
             uids = list((r.get("friendRecommend") or {}).keys())
@@ -575,16 +814,22 @@ class Corn:
             return 0
 
 
-def phase_a(acc):
+# ---------------------------------------------------------------------------
+# 三阶段
+# ---------------------------------------------------------------------------
+
+def phase_a(acc: HykbClient, initialized: bool = False) -> Optional[dict[str, Any]]:
+    """登录 + 发现任务 + 打启动标记 + 分享 + 答题 + 口令 + 爆友分 + 偷玉米 + 战令"""
     try:
-        if not acc.load_page():
-            log("页面 token 拿不到", acc.tag)
-            return None
-        d = acc.login()
-        if d.get("loginStatus") != "100":
-            log(f"登录失败 {d.get('key')}/{d.get('loginStatus')}", acc.tag)
-            return None
-        cfg = acc.cfg
+        if not initialized:
+            if not acc.load_page():
+                log("页面 token 拿不到", acc.tag)
+                return None
+            d = acc.login()
+            if d.get("loginStatus") != "100":
+                log(f"登录失败 {d.get('key')}/{d.get('loginStatus')}", acc.tag)
+                return None
+        cfg = acc.cfg_data
         log(f"{acc.nick} | 成熟度 {cfg.get('csd_jdt')} 爆米花 {cfg.get('baomihua')} "
             f"种子 {cfg.get('seed')} 玉米 {cfg.get('corn')}", acc.tag)
         t = acc.discover()
@@ -613,7 +858,7 @@ def phase_a(acc):
             nap(1.5)
 
         tgap()
-        bank = load_bank()
+        bank = load_bank(acc.cfg.answer_bank)
         for tid in t["dati"]:
             r = acc.dati(tid, bank)
             log(f"答题#{tid} → {r}", acc.tag)
@@ -647,14 +892,14 @@ def phase_a(acc):
         return None
 
 
-def phase_b(acc, tasks):
+def phase_b(acc: HykbClient, tasks: dict[str, Any]) -> tuple[str, list[str], list[str]]:
     if not tasks:
         return acc.nick, [], []
-    got, need = [], []
-    for label, attr in (("分享任务", "share_ok"), ("答题", "dati_ok"),
-                        ("爆爆口令", "kouling_ok"), ("爆友分", "byf_got"),
-                        ("战令", "season_got")):
-        n = getattr(acc, attr, 0)
+    got: list[str] = []
+    need: list[str] = []
+    for label, n in (("分享任务", acc.share_ok), ("答题", acc.dati_ok),
+                     ("爆爆口令", acc.kouling_ok), ("爆友分", acc.byf_got),
+                     ("战令", acc.season_got)):
         if n:
             got.append(f"{label} {n} 个（阶段A已完成）")
 
@@ -686,7 +931,7 @@ def phase_b(acc, tasks):
             need.append(f"#{tid} 种草好友（要在好友页分享一次）")
         nap(1.2)
     tgap()
-    for tid, title in t["yuyue"]:
+    for tid, title in tasks["yuyue"]:
         k, r = acc.claim("DailyYuyueLing", tid, "预约", got)
         if k == "2002":
             log(f"预约#{tid} 还没约 → {title}", acc.tag)
@@ -696,7 +941,9 @@ def phase_b(acc, tasks):
     tgap()
     try:
         cfg = acc.login().get("config", {})
-        if str(cfg.get("csd_jdt")) == "100%":
+        acc.cfg_data = cfg if isinstance(cfg, dict) else acc.cfg_data
+        csd = _num(cfg.get("csd_jdt"))
+        if csd is not None and csd >= 100:
             log("收尾 " + acc.harvest_plant(), acc.tag)
         elif str(cfg.get("grew")) == "-1":
             log("播种 " + str(acc.plant().get("key")), acc.tag)
@@ -704,7 +951,12 @@ def phase_b(acc, tasks):
         acc.buy_seeds()
         acc.buy_seed()
         cfg2 = acc.login().get("config") or {}
-        if int(cfg2.get("seed") or 0) <= 1:
+        acc.cfg_data = cfg2 if isinstance(cfg2, dict) else acc.cfg_data
+        try:
+            seed_left = int(cfg2.get("seed") or 0)
+        except (TypeError, ValueError):
+            seed_left = 0
+        if seed_left <= 1:
             need.append(f"种子只剩 {cfg2.get('seed')} 个（青龙买不到，要手动补）")
         s = acc.sign()
         log("浇水 → " + str(s.get("key")) + ("（今日已浇）" if str(s.get("key")) == "1001" else ""), acc.tag)
@@ -713,66 +965,349 @@ def phase_b(acc, tasks):
     return acc.nick, got, need
 
 
-def main():
-    raw = os.environ.get("HYKB_SCOOKIE") or os.environ.get("hykb_cookie") or ""
-    ck_list = [x.strip() for x in re.split(r"[&\n]", raw) if x.strip()]
-    if not ck_list:
-        log("没配 HYKB_SCOOKIE 环境变量")
-        return
-    accounts = [Corn(ck, f"账号{i + 1}") for i, ck in enumerate(ck_list)]
-    log(f"共 {len(accounts)} 个账号" + ("（安全模式，会慢很多）" if SAFE else ""))
-    if SAFE:
-        d = random.uniform(*START_JITTER)
-        log(f"随机等待 {d:.0f} 秒再开跑，避开整点")
-        time.sleep(d)
+# ---------------------------------------------------------------------------
+# 单账号执行
+# ---------------------------------------------------------------------------
 
-    if SAFE or len(accounts) == 1:
-        tasks = [phase_a(a) for a in accounts]
+def run_account(index: int, account: Account, cfg: AppConfig,
+                dry: bool = False, check: bool = False) -> dict[str, Any]:
+    tag = "A%d" % index
+    client = HykbClient(account, cfg, tag)
+    result: dict[str, Any] = {
+        "ok": False, "name": account.name, "nick": "", "message": "",
+        "before": {}, "after": {}, "got": [], "need": [],
+        "season_level": None, "season_score": None,
+        "byf": None, "byf_level": None, "byf_today": None,
+        "farm_rounds": 0, "steps": [],
+    }
+    log(f"👤 {account.name}", tag)
+    try:
+        if not client.load_page():
+            result["message"] = "页面 token 拿不到"
+            log(result["message"], tag)
+            return result
+        d = client.login()
+        if d.get("loginStatus") != "100":
+            result["message"] = f"登录失败 {d.get('key')}/{d.get('loginStatus')}"
+            log(result["message"], tag)
+            return result
+
+        result["nick"] = client.nick
+        result["before"] = snapshot(client.cfg_data)
+        log(f"账号 {client.nick} | 爆米花 {_fmt_num(result['before']['baomihua'])} "
+            f"成熟度 {result['before']['csd'] or '-'} 种子 {_fmt_num(result['before']['seed'])} "
+            f"玉米 {_fmt_num(result['before']['corn'])}", tag)
+
+        if check:
+            result["ok"] = True
+            result["message"] = "登录成功（仅校验）"
+            result["after"] = result["before"]
+            result["steps"].append("check")
+            return result
+
+        if dry:
+            t = client.discover()
+            result["ok"] = True
+            result["message"] = (
+                f"dry-run 登录成功：小游戏{len(t['small'])} 分享{len(t['share'])} "
+                f"答题{len(t['dati'])} 开App{len(t['app'])} 分类{len(t['cate'])} "
+                f"下载{len(t['down'])} 互动{len(t['inter'])} 种草{len(t['jiaohu'])} "
+                f"预约{len(t['yuyue'])}"
+            )
+            result["after"] = result["before"]
+            result["steps"].append("dry-run")
+            return result
+
+        tasks = phase_a(client, initialized=True)
+        if not tasks:
+            result["message"] = "阶段A失败"
+            result["steps"].append("phase_a:fail")
+            return result
+        result["steps"].append("phase_a:ok")
+
+        if cfg.wait_seconds > 0:
+            log(f"等 {cfg.wait_seconds} 秒，把小游戏那 5 分钟走完…", tag)
+            time.sleep(cfg.wait_seconds)
+
+        nick, got, need = phase_b(client, tasks)
+        result["nick"] = nick or result["nick"]
+        result["got"] = got
+        result["need"] = need
+        result["season_level"] = client.season_level
+        result["season_score"] = client.season_score
+        result["byf"] = client.byf_value
+        result["byf_level"] = client.byf_level
+        result["byf_today"] = client.byf_today
+        result["steps"].append("phase_b:ok")
+
+        if cfg.farm_rounds > 0:
+            n = client.farm(cfg.farm_rounds)
+            result["farm_rounds"] = n
+            if n:
+                log(f"快玩重复 {n} 轮", tag)
+
+        result["after"] = snapshot(client.cfg_data)
+        result["ok"] = bool(got) or not need
+        if result["ok"]:
+            result["message"] = f"完成 {len(got)} 个奖励" + (f"，还差 {len(need)} 个" if need else "")
+        else:
+            result["message"] = f"未领到奖励，还差 {len(need)} 个"
+    except Exception as e:
+        result["message"] = f"{type(e).__name__}: {str(e)[:160]}"
+        log("💥 " + result["message"], tag)
+        logger.debug("exception traceback", exc_info=True)
+    finally:
+        client.s.close()
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 通知
+# ---------------------------------------------------------------------------
+
+def format_summary(results: list[tuple[str, dict[str, Any]]]) -> str:
+    from datetime import datetime as _dt
+
+    lines: list[str] = [f"📅 {_dt.now().strftime('%m-%d %H:%M')}", ""]
+    ok_n = sum(1 for _, r in results if r.get("ok"))
+    fail_n = len(results) - ok_n
+
+    for i, (name, r) in enumerate(results):
+        ok = bool(r.get("ok"))
+        lines.append(f"{'✅' if ok else '❌'} {name}" + (f"（{r['nick']}）" if r.get("nick") else ""))
+        msg = str(r.get("message") or "").strip()
+        lines.append(f"   {'✅' if ok else '❌'} {msg}")
+
+        before = r.get("before") or {}
+        after = r.get("after") or {}
+        b_bmh, a_bmh = before.get("baomihua"), after.get("baomihua")
+        if isinstance(a_bmh, (int, float)):
+            delta = ""
+            if isinstance(b_bmh, (int, float)):
+                d = round(a_bmh - b_bmh, 2)
+                if abs(d) > 0:
+                    delta = f"（{d:+g}）"
+            lines.append(f"   🍿 爆米花：{_fmt_num(a_bmh)}{delta}")
+        if after:
+            lines.append(
+                f"   🌱 种子：{_fmt_num(after.get('seed'))} · 玉米：{_fmt_num(after.get('corn'))}"
+                f" · 成熟度：{after.get('csd') or '-'}"
+            )
+        if r.get("season_level") is not None:
+            lines.append(f"   🏆 战令：Lv{r.get('season_level')} / 经验 {_fmt_num(r.get('season_score'))}")
+        if r.get("byf") is not None:
+            lines.append(
+                f"   👥 爆友分：{_fmt_num(r.get('byf'))}（今日 {r.get('byf_today') or '-'}）"
+                f" Lv{r.get('byf_level') or '-'}"
+            )
+        if r.get("got"):
+            shown = r["got"][:12]
+            lines.append("   ✅ 领到：" + "；".join(shown) + ("…" if len(r["got"]) > 12 else ""))
+        if r.get("need"):
+            lines.append("   ⚠️ 还差：" + "；".join(r["need"][:8]))
+        if i < len(results) - 1:
+            lines.append("")
+
+    lines.append("")
+    lines.append("────────")
+    if fail_n == 0:
+        lines.append(f"📊 合计：{ok_n}/{len(results)} 全部成功 🎉")
+    elif ok_n == 0:
+        lines.append(f"📊 合计：{ok_n}/{len(results)} 全部失败")
     else:
-        with ThreadPoolExecutor(max_workers=min(5, len(accounts))) as pool:
-            tasks = list(pool.map(phase_a, accounts))
+        lines.append(f"📊 合计：成功 {ok_n} · 失败 {fail_n}（共 {len(results)} 号）")
+    return "\n".join(lines)
 
-    idx = [i for i, v in enumerate(tasks) if v]
-    if not idx:
-        log("没有可用账号")
-        return
 
-    if "--nowait" not in sys.argv:
-        log(f"等 {WAIT} 秒，把小游戏那 5 分钟走完…")
-        time.sleep(WAIT)
-
-    if SAFE or len(idx) == 1:
-        res = [phase_b(accounts[i], tasks[i]) for i in idx]
+def format_notify_title(results: list[tuple[str, dict[str, Any]]]) -> str:
+    ok_n = sum(1 for _, r in results if r.get("ok"))
+    n = len(results)
+    base = "好游快爆爆米花"
+    if n == 0:
+        return base
+    if ok_n == n:
+        base += f" ✅ {ok_n}/{n}"
+    elif ok_n == 0:
+        base += f" ❌ 0/{n}"
     else:
-        with ThreadPoolExecutor(max_workers=min(5, len(idx))) as pool:
-            res = list(pool.map(lambda i: phase_b(accounts[i], tasks[i]), idx))
+        base += f" ⚠️ {ok_n}/{n}"
+    total_delta = 0.0
+    for _, r in results:
+        before = r.get("before") or {}
+        after = r.get("after") or {}
+        b, a = before.get("baomihua"), after.get("baomihua")
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            total_delta += a - b
+    if abs(total_delta) > 0:
+        base += f" 爆米花{total_delta:+g}"
+    return base
 
-    lines, total = [], 0
-    for nick, got, need in res:
-        total += len(got)
-        lines.append(f"{nick}：{len(got)} 个" + ("\n  " + "\n  ".join(got) if got else ""))
-        if need:
-            lines.append(f"{nick} 还差 {len(need)} 个（青龙碰不到，手机上走一遍就好）：\n  "
-                         + "\n  ".join(need))
+
+def _build_bark_endpoint(cfg: NotifyConfig) -> Optional[str]:
+    if cfg.bark_url:
+        return cfg.bark_url.strip().rstrip("/")
+    if cfg.bark_key:
+        server = (cfg.bark_server or DEFAULT_BARK_SERVER).rstrip("/")
+        return f"{server}/{cfg.bark_key.strip()}"
+    return None
+
+
+def send_bark(cfg: NotifyConfig, title: str, body: str) -> None:
+    endpoint = _build_bark_endpoint(cfg)
+    if not endpoint:
+        return
+    payload: dict[str, Any] = {"title": title, "body": body, "group": cfg.bark_group}
+    if cfg.bark_sound:
+        payload["sound"] = cfg.bark_sound
+    if cfg.bark_icon:
+        payload["icon"] = cfg.bark_icon
+    if cfg.bark_level:
+        payload["level"] = cfg.bark_level
+    try:
+        r = requests.post(endpoint, json=payload, timeout=15)
+        if r.status_code >= 400:
+            get_url = f"{endpoint}/{quote(title[:100], safe='')}/{quote(body[:500], safe='')}"
+            r = requests.get(get_url, timeout=15)
+        logger.info("📣 Bark %s（HTTP %s）", "已推送" if r.status_code < 400 else "失败", r.status_code)
+    except Exception as e:
+        logger.warning("📣 Bark 推送失败: %s", e)
+
+
+def send_serverchan(key: str, title: str, content: str) -> None:
+    try:
+        r = requests.post(
+            f"https://sctapi.ftqq.com/{key}.send",
+            data={"title": title, "desp": content}, timeout=15,
+        )
+        logger.info("📣 Server酱 %s（HTTP %s）", "已推送" if r.status_code < 400 else "失败", r.status_code)
+    except Exception as e:
+        logger.warning("📣 Server酱 推送失败: %s", e)
+
+
+def send_notify(cfg: NotifyConfig, title: str, content: str) -> None:
+    sent = False
+    if cfg.bark_url or cfg.bark_key:
+        send_bark(cfg, title, content)
+        sent = True
+    if cfg.serverchan_key:
+        send_serverchan(cfg.serverchan_key, title, content)
+        sent = True
+    if cfg.webhook_url:
+        try:
+            r = requests.post(cfg.webhook_url, json={"title": title, "content": content}, timeout=15)
+            logger.info("📣 Webhook 已推送（HTTP %s）", r.status_code)
+            sent = True
+        except Exception as e:
+            logger.warning("📣 Webhook 推送失败: %s", e)
+    if not sent:
+        logger.info("📣 未配置 Bark/通知渠道，跳过推送")
+
+
+# ---------------------------------------------------------------------------
+# 入口
+# ---------------------------------------------------------------------------
+
+def setup_logging(verbose: bool) -> None:
+    level = logging.DEBUG if verbose else logging.INFO
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+        force=True,
+    )
+
+
+def log_banner(title: str) -> None:
+    logger.info("──────── %s ────────", title)
+
+
+def resolve_config(args: argparse.Namespace) -> AppConfig:
+    if args.config:
+        return load_config_yaml(Path(args.config))
+    env_cfg = load_config_from_env()
+    if env_cfg is not None:
+        logger.info("📦 已从环境变量加载 %d 个账号", len(env_cfg.accounts))
+        return env_cfg
+    local = SCRIPT_DIR / "config.yaml"
+    if local.is_file():
+        logger.info("📦 使用本地配置: %s", local)
+        return load_config_yaml(local)
+    raise FileNotFoundError(
+        "未找到账号配置。\n"
+        "青龙：设置 HYKB_ACCOUNTS 或 HYKB_COOKIE（scookie 值）\n"
+        "本地：cp config.example.yaml config.yaml 并填写"
+    )
+
+
+def main() -> int:
+    global SAFE
+    parser = argparse.ArgumentParser(description="好游快爆爆米花每日任务（协议版）")
+    parser.add_argument("-c", "--config", help="本地 yaml 配置路径")
+    parser.add_argument("-v", "--verbose", action="store_true", help="调试日志")
+    parser.add_argument("--check", action="store_true", help="只登录校验 scookie，不做任务")
+    parser.add_argument("--dry-run", "--dry", dest="dry", action="store_true",
+                        help="登录并发现任务，不做任何写操作")
+    parser.add_argument("--nowait", action="store_true", help="跳过阶段 A→B 的等待")
+    args = parser.parse_args()
+
+    setup_logging(args.verbose)
 
     try:
-        rounds = int(os.environ.get("HYKB_FARM_ROUNDS", "0") or 0)
-    except Exception:
-        rounds = 0
-    if rounds > 0:
-        for i in idx:
-            n = accounts[i].farm(rounds)
-            lines.append(f"{accounts[i].nick}：快玩重复 {n} 轮")
-            total += n
+        cfg = resolve_config(args)
+    except Exception as e:
+        logger.error("❌ %s", e)
+        return 2
 
-    body = f"共 {total} 个奖励\n" + "\n".join(lines)
-    log("==== 汇总 ====\n" + body)
-    if _notify:
-        try:
-            _notify("好游快爆爆米花", body)
-        except Exception:
-            pass
+    SAFE = cfg.safe
+    if not cfg.answer_bank:
+        cfg.answer_bank = str(SCRIPT_DIR / "hykb_answers.json")
+    if args.nowait:
+        cfg.wait_seconds = 0
+
+    dry = bool(args.dry)
+    check = bool(args.check)
+    if (dry or check) and cfg.wait_seconds > 0:
+        cfg.wait_seconds = 0
+
+    logger.info("🚀 好游快爆 · 爆米花")
+    logger.info(
+        "   账号 %d 个 · 安全模式 %s · 通知 %s · 等待 %ss · 快玩重复 %d",
+        len(cfg.accounts),
+        "开" if cfg.safe else "关",
+        "开" if cfg.notify.enabled() else "关",
+        cfg.wait_seconds,
+        cfg.farm_rounds,
+    )
+
+    if cfg.safe and not (dry or check):
+        d = random.uniform(*START_JITTER)
+        logger.info("随机等待 %.0f 秒再开跑，避开整点", d)
+        time.sleep(d)
+
+    results: list[tuple[str, dict[str, Any]]] = []
+    for i, acc in enumerate(cfg.accounts, 1):
+        log_banner(f"👤 {acc.name}")
+        result = run_account(i, acc, cfg, dry=dry, check=check)
+        if result.get("ok"):
+            logger.info("[%s] ✅ %s", acc.name, result.get("message") or "OK")
+        else:
+            logger.error("[%s] ❌ %s", acc.name, result.get("message") or "失败")
+        results.append((acc.name, result))
+        if i < len(cfg.accounts):
+            logger.info("⏳ 等待 %d 秒后执行下一账号…", cfg.inter_account_delay)
+            time.sleep(max(0, cfg.inter_account_delay))
+
+    summary = format_summary(results)
+    title = format_notify_title(results)
+    logger.info("")
+    log_banner("执行结果")
+    for line in summary.splitlines():
+        logger.info("%s", line)
+    send_notify(cfg.notify, title, summary)
+
+    any_fail = any(not r.get("ok") for _, r in results)
+    return 1 if any_fail else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
