@@ -3,7 +3,7 @@
 """
 今平湖（平湖新闻）阅读红包助手 — 帐密登录 / 自动阅读 / 自动抽奖
 
-cron: 5 9 * * *
+cron: 10 9 * * *
 new Env('今平湖阅读红包');
 
 流程（三套签名全部本地复现，零抓包依赖）：
@@ -29,7 +29,8 @@ new Env('今平湖阅读红包');
     "o a d w"/"o d d w" = 未中奖暗号（前端 checkPrizeIsEmpty 明确判为未中奖），
                         次数照扣、不生成中奖记录，属概率结果而非请求错误
   当天任务集实测有效期 09:00 ~ 23:59，即每天 09:00 换新任务。
-  红包按整点限量发放，越晚抽越容易只剩积分，定时建议 09:00 后几分钟（如 5 9 * * *）。
+  红包按整点限量发放，越晚抽越容易只剩积分。活动要求观看约 6 分钟新闻视频，
+  定时建议 09:10（`10 9 * * *`），留足 6 分钟阅读窗口再抽。
 
 多账号隔离：
   抽奖手机号在实例创建时按账号冻结，默认恒为本账号登录号；
@@ -999,6 +1000,8 @@ class JinpinghuClient:
         self.lines: list[str] = []
         self.summary: dict[str, Any] = {}
         self.afs_tokenid = ""
+        self.lottery_content_id = ""   # 当前抽奖活动数字 id（埋点 content_id 用）
+        self.lottery_title = ""        # 当前抽奖活动标题（埋点 title 用）
         self.slide_fail_reason = ""
         self.failed = ""  # 置位则该账号在汇总/通知中记为失败
         self.slide_referer = REFERER
@@ -1146,18 +1149,38 @@ class JinpinghuClient:
             write_token_store(self.token_path, store)
 
     # ---------- 服务端设备凭证（Access-Api-Dt） ----------
+    def _align_device_token(self) -> None:
+        """把 body 的 device_token 对齐成请求头 Access-Api-Dt 用的同一个值。
+
+        网上 11-20 的 v1.2 明确写了这个坑：Access-Api-Dt == body.device_token
+        == 服务端签发值，三者任一不一致，写操作会被服务端判异常（task_done
+        可能报 1003，ac_sub 可能返回 1007 未中奖暗号）。这里同步成同一个值；
+        取不到服务端值时回退内置 DEVICE_DT，至少保证请求头与 body 仍然一致。
+        """
+        aligned = self.api_dt or DEVICE_DT
+        if aligned and self.device_token != aligned:
+            self.device_token = aligned
+            self.debug(f"device_token 已对齐 Access-Api-Dt={aligned[:8]}…")
+        if not self.api_dt:
+            self.debug("_auth_dt 未签发设备号，device_token 回退内置值（抽奖可能失败）")
+
     def ensure_api_dt(self) -> None:
         """获取/复用服务端签发的 Access-Api-Dt（_auth_dt 原始串取 [32:68]）。
 
         App 端缓存 3 天；服务端改版（2026-11-18）后写操作会校验该头，
-        用旧写死值会报 1003「缺少参数或者参数异常」。"""
+        用旧写死值会报 1003「缺少参数或者参数异常」。
+
+        同时把 body 的 device_token 对齐成同一个值（见 _align_device_token）。
+        """
         if self.api_dt:
+            self._align_device_token()
             return
         store = read_token_store(self.token_path).get(self.phone) or {}
         cached = store.get("api_dt") if isinstance(store, dict) else None
         ts = int(store.get("api_dt_ts") or 0) if isinstance(store, dict) else 0
         if cached and time.time() - ts < 2 * 86400:
             self.api_dt = str(cached)
+            self._align_device_token()
             return
         try:
             r = self.session.get(
@@ -1180,6 +1203,7 @@ class JinpinghuClient:
                 self.debug(f"_auth_dt 返回异常: {r.text[:120]}")
         except Exception as e:
             self.debug(f"_auth_dt {type(e).__name__}")
+        self._align_device_token()
 
     def restore_token(self) -> bool:
         store = read_token_store(self.token_path).get(self.phone) or {}
@@ -1646,7 +1670,11 @@ class JinpinghuClient:
             url = f"{STATIC2_BASE}/api/static_3/aoslottery/_ac_detail/{lottery_id}.json"
             r = self.session.get(url, headers=self.biz_headers(), timeout=self.cfg.timeout)
             self.debug("_ac_detail " + r.text[:200])
-            rule = (jbody(r).get("data") or {}).get("rule") or {}
+            data = jbody(r).get("data") or {}
+            # 埋点 lotteryTake 要用当前活动的数字 id 和标题，不能写死旧活动。
+            self.lottery_content_id = str(data.get("id") or "")
+            self.lottery_title = str(data.get("title") or "")
+            rule = data.get("rule") or {}
             if isinstance(rule, str):
                 rule = json.loads(rule)
             return rule if isinstance(rule, dict) else {}
@@ -1735,7 +1763,12 @@ class JinpinghuClient:
             self.summary["lottery"] = "隔离校验未通过"
             return
 
-        # 真机在 ac_sub 前会上报 lotteryTake 行为埋点，且与抽奖共用同一个 device_token
+        # 真机在 ac_sub 前会上报 lotteryTake 行为埋点，且与抽奖共用同一个 device_token。
+        # content_id/title 必须取当前活动详情，不能沿用 11 月旧活动的写死值。
+        event_content_id = (
+            int(self.lottery_content_id) if str(self.lottery_content_id).isdigit() else 0
+        )
+        event_title = self.lottery_title or "新闻红包"
         try:
             self.post("/api/aosstat/_event_sub", {
                 "_need_stat": 0,
@@ -1746,12 +1779,12 @@ class JinpinghuClient:
                 "brief": "抽奖提交",
                 "client_type": 2,
                 "module_id": "40602",
-                "content_id": 10304931,
+                "content_id": event_content_id,
                 "num": 1,
                 "duration": 0,
                 "column_id": 0,
                 "column_title": "",
-                "title": "新闻红包（11月第2轮）",
+                "title": event_title,
                 "device_token": self.device_token,
                 "user_id": int(self.user_id or 0),
                 "phone_num": mask_mobile(phone),
@@ -1776,7 +1809,7 @@ class JinpinghuClient:
                 f"🎰 本次未中奖（服务端暗号 {msg}；前端 checkPrizeIsEmpty 把 o a d w 判为未中奖）。"
                 f"领奖手机号 {mask_mobile(phone)} 已提交，次数正常消耗、无中奖记录，属概率结果非请求错误"
             )
-            self.summary["lottery"] = "未中奖（o d d w）"
+            self.summary["lottery"] = f"未中奖（{msg}）"
         elif "none" in msg:
             self.note(f"🎰 抽奖未发放({msg})；次数已消耗，领奖手机号 {mask_mobile(phone)}")
             self.summary["lottery"] = f"未发放（{msg}）"
