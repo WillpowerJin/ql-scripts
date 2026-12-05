@@ -66,6 +66,9 @@ kugou/local/
 # 今平湖本地登录态缓存（access_token，含敏感登录态）
 jinpinghu/state/
 
+# 百度推荐官本地登录态缓存（BDUSS/Cookie，含敏感登录态）
+baidu/state/
+
 # IDE 元数据 / 编辑器临时文件
 **/.marscode/
 **/*.swp
