@@ -993,6 +993,9 @@ class JinpinghuClient:
         self.nick = ""
         self.portrait = ""
         self.device_token = allocate_device_token()
+        # 对齐前的随机设备号：万一服务端对 task_done 仍要求旧的 20 位值，
+        # 用它做一次回退重试，避免设备号对齐导致当天任务失败、拿不到抽奖次数。
+        self.fallback_device_token = self.device_token
         self.lottery_phone, self.lottery_phone_src = freeze_lottery_phone(
             self.phone, cfg, account_count, all_phones
         )
@@ -1572,6 +1575,19 @@ class JinpinghuClient:
                 "device_token": self.device_token,
             }
             od, _ = self.post("/api/aosbasemodule/task_done", body)
+            if not ok(od) and str(od.get("code")) in ("1003", "1000") \
+                    and self.fallback_device_token \
+                    and body["device_token"] != self.fallback_device_token:
+                # 兼容旧服务端：如果它仍要求 body.device_token 是 20 位随机值，
+                # 回退一次保证任务能完成；ac_sub 仍用对齐后的服务端设备号。
+                self.note(
+                    f"   ⚠️ task_done 对齐设备号失败({od.get('code')})，"
+                    "回退随机 device_token 重试"
+                )
+                od, _ = self.post(
+                    "/api/aosbasemodule/task_done",
+                    {**body, "device_token": self.fallback_device_token},
+                )
             if ok(od):
                 lottery = (od.get("data") or {}).get("lottery") or {}
                 done += 1
