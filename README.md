@@ -39,6 +39,7 @@
 | [baidu](./baidu/) | `daily.py` | 百度推荐官（优选推荐官）：账密/Cookie 登录 + 商品点击/随机搜索/穿搭攒金币，可自动兑换提现 | [README](./baidu/README.md) |
 | [cmcc](./cmcc/) | `daily.py` | 中国移动 App 每日签到 + 领累计/连签奖励（需抓包 `app_token`，默认北京） | [README](./cmcc/README.md) |
 | [workbuddy](./workbuddy/) | `daily.py` | WorkBuddy 桌面端：每日签到领积分 + 成长中心（旅行礼物/派 Buddy/盲盒/任务奖）+ Token 过期预警 | [README](./workbuddy/README.md) |
+| [aiworld](./aiworld/) | `daily.py` | AI世界：账密登录 + 算力/XQ/金币/实名查询 + 领取已质押服务器产出（**不含看广告刷量**） | [README](./aiworld/README.md) |
 
 `telecom_common/` 是 `tianyi` 与 `telecom_rights` 共用的电信登录 / Ticket / jt-sign 模块。
 青龙订阅时请把它填到 **依赖文件**，不要放白名单；依赖文件会复制到脚本目录，但不会单独建任务。
@@ -72,6 +73,7 @@
 | `baidu/daily.py` | 每天定时 `20 9 * * *`（可补 `30 21 * * *`） | `BAIDU_ACCOUNTS=备注#手机号#密码` 或 `BAIDU_COOKIE`；提现先绑支付宝；超时建议 ≥20min |
 | `cmcc/daily.py` | 每天定时 `5 8 * * *` | `CMCC_ACCOUNTS=手机号#app_token[#备注]`；默认北京，非北京需设 `CMCC_PROVINCE_CODE` / `CMCC_CITY_CODE`；首次先 `--dry-run` |
 | `workbuddy/daily.py` | 每天定时 `5 0 * * *` | `WORKBUDDY_ACCOUNTS=备注#token#uid`（多账号 `&`）或 `WORKBUDDY_TOKEN` + `WORKBUDDY_UID`；token/uid 用 `workbuddy/login/login.py` 短信验证码登录获取（不用装客户端）；`WORKBUDDY_GROWTH=0` 只签到 |
+| `aiworld/daily.py` | 每天定时 `20 8 * * *` | `AIW=手机号#密码[#备注]`（多账号 `&`）；仅查询 + 领服务器产出，`AIW_CLAIM=0` 只查询；首次先 `--dry-run` |
 
 ---
 
@@ -89,8 +91,8 @@
 类型：     公开仓库
 链接：     https://github.com/WillpowerJin/ql-scripts.git
 分支：     main
-白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy
-黑名单：   pull_token
+白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy|aiworld
+黑名单：   pull_token|workbuddy/login
 依赖文件： telecom_common
 扩展名：   py
 定时规则： 30 8 * * *
@@ -99,7 +101,7 @@
 **只复制黑名单（不要加 crypto_api，否则芳华 main 会缺文件）：**
 
 ```text
-pull_token
+pull_token|workbuddy/login
 ```
 
 **只复制白名单：**
@@ -112,7 +114,7 @@ hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxi
 |------|------|
 | 链接 | 只要 git 地址；不要填 README 网页，也不要整段 `ql repo ...` |
 | 白名单 | 用**目录名**，一次拉齐该目录下入口脚本 |
-| 黑名单 | `pull_token`（宜家本地抓 Token）。**不要**把 `crypto_api` 写进黑名单——那是芳华库文件，黑了会不下载，`main.py` 直接报错 |
+| 黑名单 | `pull_token`（宜家本地抓 Token）、`workbuddy/login`（本地短信登录工具，会被误建成定时任务）。**不要**把 `crypto_api` 写进黑名单——那是芳华库文件，黑了会不下载，`main.py` 直接报错 |
 | 依赖文件 | 填 `telecom_common`；共享登录库只复制，不建定时任务 |
 | 扩展名 | 填 `py` |
 | 定时 | 只控制「自动拉库」 |
@@ -132,7 +134,7 @@ https://ghfast.top/https://github.com/WillpowerJin/ql-scripts.git
 在青龙容器内：
 
 ```bash
-ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy" "pull_token" "telecom_common" "main" "py"
+ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy|aiworld" "pull_token|workbuddy/login" "telecom_common" "main" "py"
 ```
 
 拉取成功后，脚本管理中应类似：
