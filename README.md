@@ -37,6 +37,8 @@
 | [hykb](./hykb/) | `daily.py` | 好游快爆：爆米花农场/每日任务/口令/战令/爆友分（scookie 协议，奖励为虚拟爆米花） | [README](./hykb/README.md) |
 | [zhixuanbao](./zhixuanbao/) | `daily.py` | 智选宝（即融AI）：YYB 代登录 + 福利中心签到（依赖自建 yyb-go） | [README](./zhixuanbao/README.md) |
 | [baidu](./baidu/) | `daily.py` | 百度推荐官（优选推荐官）：账密/Cookie 登录 + 商品点击/随机搜索/穿搭攒金币，可自动兑换提现 | [README](./baidu/README.md) |
+| [cmcc](./cmcc/) | `daily.py` | 中国移动 App 每日签到 + 领累计/连签奖励（需抓包 `app_token`，默认北京） | [README](./cmcc/README.md) |
+| [workbuddy](./workbuddy/) | `daily.py` | WorkBuddy 桌面端：每日签到领积分 + 成长中心（旅行礼物/派 Buddy/盲盒/任务奖）+ Token 过期预警 | [README](./workbuddy/README.md) |
 
 `telecom_common/` 是 `tianyi` 与 `telecom_rights` 共用的电信登录 / Ticket / jt-sign 模块。
 青龙订阅时请把它填到 **依赖文件**，不要放白名单；依赖文件会复制到脚本目录，但不会单独建任务。
@@ -68,6 +70,8 @@
 | `hykb/daily.py` | 每天定时 `10 8 * * *` | `HYKB_ACCOUNTS` 或 `HYKB_COOKIE`（活动 scookie，不是 Cookie 头）；安全模式默认开，超时 ≥30min |
 | `zhixuanbao/daily.py` | 每天定时 `5 9 * * *` | `YYB_GO=http://yyb地址@OpenID[#备注]`；需先部署 yyb-go 并扫码绑号 |
 | `baidu/daily.py` | 每天定时 `20 9 * * *`（可补 `30 21 * * *`） | `BAIDU_ACCOUNTS=备注#手机号#密码` 或 `BAIDU_COOKIE`；提现先绑支付宝；超时建议 ≥20min |
+| `cmcc/daily.py` | 每天定时 `5 8 * * *` | `CMCC_ACCOUNTS=手机号#app_token[#备注]`；默认北京，非北京需设 `CMCC_PROVINCE_CODE` / `CMCC_CITY_CODE`；首次先 `--dry-run` |
+| `workbuddy/daily.py` | 每天定时 `5 0 * * *` | `WORKBUDDY_ACCOUNTS=备注#token#uid`（多账号 `&`）或 `WORKBUDDY_TOKEN` + `WORKBUDDY_UID`；token/uid 取桌面端登录态文件；`WORKBUDDY_GROWTH=0` 只签到 |
 
 ---
 
@@ -85,7 +89,7 @@
 类型：     公开仓库
 链接：     https://github.com/WillpowerJin/ql-scripts.git
 分支：     main
-白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
+白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy
 黑名单：   pull_token
 依赖文件： telecom_common
 扩展名：   py
@@ -101,7 +105,7 @@ pull_token
 **只复制白名单：**
 
 ```text
-hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
+hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy
 ```
 
 | 字段 | 说明 |
@@ -128,7 +132,7 @@ https://ghfast.top/https://github.com/WillpowerJin/ql-scripts.git
 在青龙容器内：
 
 ```bash
-ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu" "pull_token" "telecom_common" "main" "py"
+ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu|cmcc|workbuddy" "pull_token" "telecom_common" "main" "py"
 ```
 
 拉取成功后，脚本管理中应类似：
@@ -159,6 +163,8 @@ ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilib
 …/hykb/daily.py             ← 好游快爆爆米花/战令
 …/zhixuanbao/daily.py       ← 智选宝（即融AI）签到（需 yyb-go）
 …/baidu/daily.py            ← 百度推荐官金币任务
+…/cmcc/daily.py              ← 中国移动每日签到
+…/workbuddy/daily.py         ← WorkBuddy 签到 + 成长中心
 ```
 
 不应把 `pull_token.py` 建成任务（黑名单已排除）。
