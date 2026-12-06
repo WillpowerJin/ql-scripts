@@ -71,7 +71,7 @@
 | `zhixuanbao/daily.py` | 每天定时 `5 9 * * *` | `YYB_GO=http://yyb地址@OpenID[#备注]`；需先部署 yyb-go 并扫码绑号 |
 | `baidu/daily.py` | 每天定时 `20 9 * * *`（可补 `30 21 * * *`） | `BAIDU_ACCOUNTS=备注#手机号#密码` 或 `BAIDU_COOKIE`；提现先绑支付宝；超时建议 ≥20min |
 | `cmcc/daily.py` | 每天定时 `5 8 * * *` | `CMCC_ACCOUNTS=手机号#app_token[#备注]`；默认北京，非北京需设 `CMCC_PROVINCE_CODE` / `CMCC_CITY_CODE`；首次先 `--dry-run` |
-| `workbuddy/daily.py` | 每天定时 `5 0 * * *` | `WORKBUDDY_ACCOUNTS=备注#token#uid`（多账号 `&`）或 `WORKBUDDY_TOKEN` + `WORKBUDDY_UID`；token/uid 取桌面端登录态文件；`WORKBUDDY_GROWTH=0` 只签到 |
+| `workbuddy/daily.py` | 每天定时 `5 0 * * *` | `WORKBUDDY_ACCOUNTS=备注#token#uid`（多账号 `&`）或 `WORKBUDDY_TOKEN` + `WORKBUDDY_UID`；token/uid 用 `workbuddy/login/login.py` 短信验证码登录获取（不用装客户端）；`WORKBUDDY_GROWTH=0` 只签到 |
 
 ---
 
