@@ -14,6 +14,9 @@
 
 > 账号、服务密码、AndroidID 只写在**青龙环境变量**（或本地不提交的
 > `config.yaml`），不要提交到 Git。Token 缓存在状态目录，已 gitignore。
+>
+> 登录、Ticket 和 `jt-sign` SSO 已抽到仓库根目录的 `telecom_common/`。
+> 青龙订阅时把 `telecom_common` 填到“依赖文件”，不要放进白名单。
 
 ---
 
@@ -59,11 +62,19 @@
 
 ### 订阅
 
-白名单加上 **`tianyi`**：
+白名单加上 **`tianyi`**，依赖文件填 **`telecom_common`**：
 
 ```text
 hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jd|tianyi
 ```
+
+依赖文件：
+
+```text
+telecom_common
+```
+
+如果只拉 `tianyi` 而没有把 `telecom_common` 放进依赖文件，脚本会提示缺少共享模块。
 
 ### 依赖
 

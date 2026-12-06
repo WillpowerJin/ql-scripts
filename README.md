@@ -11,7 +11,7 @@
 
 ## 脚本列表（仓库已发布）
 
-仅列出 **GitHub 上已推送** 的目录。本地未提交的工程不会出现在下表，避免死链。
+下表列出仓库内维护的项目；本地新增目录在首次推送前，GitHub 链接可能暂时 404。
 
 | 目录 | 入口脚本 | 说明 | README |
 |------|----------|------|--------|
@@ -27,6 +27,7 @@
 | [dianxin](./dianxin/) | `daily.py` | 电信 AI 奇遇：账密登录 + 创作任务攒积分换话费/抽奖 + Bark | [README](./dianxin/README.md) |
 | [jinpinghu](./jinpinghu/) | `daily.py` | 今平湖：帐密登录 + 阅读任务 + 自动抽奖（多账号隔离，滑块支持 cv2/ddddocr/外部 OCR） | [README](./jinpinghu/README.md) |
 | [tianyi](./tianyi/) | `daily.py` | 电信营业厅：签到 + 金豆任务 + 宠物喂养 + 金豆转盘（手机号/服务密码/AndroidID） | [README](./tianyi/README.md) |
+| [telecom_rights](./telecom_rights/) | `daily.py` | 电信等级会员权益：准点查询/兑换话费等权益（依赖 `telecom_common`） | [README](./telecom_rights/README.md) |
 | [bing](./bing/) | `daily.py` | 必应积分（国内版）：Cookie 登录 + 每日搜索/每日集/问答/精选任务 + 领取积分 + Bark | [README](./bing/README.md) |
 | [kugou](./kugou/) | `daily.py` | 酷狗概念版：token 多账号 + 签到/满链任务/1105 循环/翻牌/福利中心 + Bark | [README](./kugou/README.md) |
 | [huazhu](./huazhu/) | `daily.py` | 华住会：userToken 每日签到 + 积分/连签查询（Bark / PushPlus / 青龙通知） | [README](./huazhu/README.md) |
@@ -36,6 +37,9 @@
 | [hykb](./hykb/) | `daily.py` | 好游快爆：爆米花农场/每日任务/口令/战令/爆友分（scookie 协议，奖励为虚拟爆米花） | [README](./hykb/README.md) |
 | [zhixuanbao](./zhixuanbao/) | `daily.py` | 智选宝（即融AI）：YYB 代登录 + 福利中心签到（依赖自建 yyb-go） | [README](./zhixuanbao/README.md) |
 | [baidu](./baidu/) | `daily.py` | 百度推荐官（优选推荐官）：账密/Cookie 登录 + 商品点击/随机搜索/穿搭攒金币，可自动兑换提现 | [README](./baidu/README.md) |
+
+`telecom_common/` 是 `tianyi` 与 `telecom_rights` 共用的电信登录 / Ticket / jt-sign 模块。
+青龙订阅时请把它填到 **依赖文件**，不要放白名单；依赖文件会复制到脚本目录，但不会单独建任务。
 
 ### 入口与定时建议
 
@@ -54,6 +58,7 @@
 | `dianxin/daily.py` | 每 6 小时 `0 */6 * * *` | `DIANXIN=手机号#密码[#AndroidID][#备注]`；首次建议 `DIANXIN_MODE=observe` 试跑 |
 | `jinpinghu/daily.py` | 每天定时 `5 9 * * *`（任务集 09:00 刷新） | `JPH=手机号#密码`（多账号 `&`）；首次先在 App 重置密码并绑定提现微信；滑块默认 cv2，也可 `JPH_OCR=remote` |
 | `tianyi/daily.py` | 每天定时 `30 8 * * *` | `chinaTelecomAccount=手机号#服务密码#AndroidID[#备注]` 或 `TIANYI_ACCOUNTS`；直播任务较久，超时建议 ≥20min |
+| `telecom_rights/daily.py` | 每天定时 `58 23 * * *` | `TELECOM_RIGHTS_ACCOUNTS=手机号#服务密码#AndroidID[#备注]`；依赖文件填 `telecom_common`；首次先 `--dry-run` |
 | `bing/daily.py` | 每天两次 `20 8,20 * * *` | `BING_COOKIE`（兼容原变量 `by`）；签到需必应 App；超时建议 ≥20min |
 | `kugou/daily.py` | 每天定时 `5 0 * * *` | `KUGOU_ACCOUNTS` 或 `KGGNB=备注#token#userid[#mid#dfid#devid]`；默认含 1105 循环，超时建议 ≥6h，快速跑用 `--once` |
 | `huazhu/daily.py` | 每天定时 `15 8 * * *` | `HZ_TOKEN=userToken`（多账号 `&`）；首次抓包获取 userToken |
@@ -80,8 +85,9 @@
 类型：     公开仓库
 链接：     https://github.com/WillpowerJin/ql-scripts.git
 分支：     main
-白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
+白名单：   hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
 黑名单：   pull_token
+依赖文件： telecom_common
 扩展名：   py
 定时规则： 30 8 * * *
 ```
@@ -95,7 +101,7 @@ pull_token
 **只复制白名单：**
 
 ```text
-hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
+hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu
 ```
 
 | 字段 | 说明 |
@@ -103,6 +109,7 @@ hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxi
 | 链接 | 只要 git 地址；不要填 README 网页，也不要整段 `ql repo ...` |
 | 白名单 | 用**目录名**，一次拉齐该目录下入口脚本 |
 | 黑名单 | `pull_token`（宜家本地抓 Token）。**不要**把 `crypto_api` 写进黑名单——那是芳华库文件，黑了会不下载，`main.py` 直接报错 |
+| 依赖文件 | 填 `telecom_common`；共享登录库只复制，不建定时任务 |
 | 扩展名 | 填 `py` |
 | 定时 | 只控制「自动拉库」 |
 
@@ -121,7 +128,7 @@ https://ghfast.top/https://github.com/WillpowerJin/ql-scripts.git
 在青龙容器内：
 
 ```bash
-ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu" "pull_token" "" "main" "py"
+ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilibili|fanghua|fun|tuiguangbao|aliyun_dev|kuailefeng|dianxin|jinpinghu|tianyi|telecom_rights|bing|kugou|huazhu|ikea|sfsy|1kf|hykb|zhixuanbao|baidu" "pull_token" "telecom_common" "main" "py"
 ```
 
 拉取成功后，脚本管理中应类似：
@@ -141,6 +148,8 @@ ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilib
 …/dianxin/daily.py          ← 电信 AI 奇遇
 …/jinpinghu/daily.py        ← 今平湖阅读红包
 …/tianyi/daily.py           ← 电信营业厅签到/金豆/转盘
+…/telecom_common/auth.py    ← 电信共享登录模块（依赖文件，不建任务）
+…/telecom_rights/daily.py   ← 电信等级会员权益
 …/bing/daily.py             ← 必应积分日常任务
 …/kugou/daily.py            ← 酷狗概念版金币任务
 …/huazhu/daily.py           ← 华住会签到
@@ -237,6 +246,14 @@ ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilib
 │   └── README.md
 ├── tianyi/
 │   ├── daily.py              # 电信营业厅签到 + 金豆任务 + 宠物 + 转盘
+│   ├── config.example.yaml
+│   ├── requirements.txt
+│   └── README.md
+├── telecom_common/
+│   ├── auth.py               # 电信共享登录 / Ticket / jt-sign
+│   └── README.md
+├── telecom_rights/
+│   ├── daily.py              # 电信等级会员权益兑换
 │   ├── config.example.yaml
 │   ├── requirements.txt
 │   └── README.md

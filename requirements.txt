@@ -25,6 +25,6 @@ pycryptodome>=3.19.0
 opencv-python-headless>=4.8
 numpy>=1.24
 
-# dianxin / tianyi（requests、pycryptodome 已在上方）
+# dianxin / tianyi / telecom_rights（requests、pycryptodome 已在上方）
 certifi>=2023.7.22
 # huazhu / ikea / sfsy / hykb（requests、PyYAML 已在通用段）

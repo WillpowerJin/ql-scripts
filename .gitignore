@@ -59,6 +59,9 @@ dianxin/state/
 # 电信营业厅本地状态（Token 缓存，含敏感登录态）
 tianyi/state/
 
+# 电信等级权益本地状态（Token 缓存 / 领取记录）
+telecom_rights/state/
+
 # 酷狗本地抢提现（不公开；redeem.py / 本地脚本 / 日志都不进仓库）
 kugou/redeem.py
 kugou/local/
