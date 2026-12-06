@@ -81,6 +81,11 @@ baidu/state/
 # AI世界本地状态（token 凭证缓存，含敏感登录态）
 aiworld/state/
 
+# 糖果生活本地状态（refreshToken/accessToken 缓存，含敏感登录态）
+tangguo/state/
+tangguo/_selftest.py
+tangguo/_selftest.out
+
 # IDE 元数据 / 编辑器临时文件
 **/.marscode/
 **/*.swp
@@ -92,3 +97,6 @@ sfsy/test_daily.py
 
 # 电信 AI 奇遇原脚本缓存（含登录态）
 dianxin/.telecom_ai119/
+
+# 代理协作规则（仅本地保留，不进仓库）
+AGENTS.md
