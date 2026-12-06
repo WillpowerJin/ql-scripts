@@ -39,7 +39,7 @@
 | [baidu](./baidu/) | `daily.py` | 百度推荐官（优选推荐官）：账密/Cookie 登录 + 商品点击/随机搜索/穿搭攒金币，可自动兑换提现 | [README](./baidu/README.md) |
 | [cmcc](./cmcc/) | `daily.py` | 中国移动 App 每日签到 + 领累计/连签奖励（需抓包 `app_token`，默认北京） | [README](./cmcc/README.md) |
 | [workbuddy](./workbuddy/) | `daily.py` | WorkBuddy 桌面端：每日签到领积分 + 成长中心（旅行礼物/派 Buddy/盲盒/任务奖）+ Token 过期预警 | [README](./workbuddy/README.md) |
-| [aiworld](./aiworld/) | `daily.py` | AI世界：账密登录 + 算力/XQ/金币/实名查询 + 领取已质押服务器产出（**不含看广告刷量**） | [README](./aiworld/README.md) |
+| [aiworld](./aiworld/) | `daily.py` | AI世界：账密登录 + 每日看广告任务/收取 XQ + 领取已质押服务器产出 + 算力/XQ/金币/实名查询（多账号并发/代理） | [README](./aiworld/README.md) |
 
 `telecom_common/` 是 `tianyi` 与 `telecom_rights` 共用的电信登录 / Ticket / jt-sign 模块。
 青龙订阅时请把它填到 **依赖文件**，不要放白名单；依赖文件会复制到脚本目录，但不会单独建任务。
@@ -73,7 +73,7 @@
 | `baidu/daily.py` | 每天定时 `20 9 * * *`（可补 `30 21 * * *`） | `BAIDU_ACCOUNTS=备注#手机号#密码` 或 `BAIDU_COOKIE`；提现先绑支付宝；超时建议 ≥20min |
 | `cmcc/daily.py` | 每天定时 `5 8 * * *` | `CMCC_ACCOUNTS=手机号#app_token[#备注]`；默认北京，非北京需设 `CMCC_PROVINCE_CODE` / `CMCC_CITY_CODE`；首次先 `--dry-run` |
 | `workbuddy/daily.py` | 每天定时 `5 0 * * *` | `WORKBUDDY_ACCOUNTS=备注#token#uid`（多账号 `&`）或 `WORKBUDDY_TOKEN` + `WORKBUDDY_UID`；token/uid 用 `workbuddy/login/login.py` 短信验证码登录获取（不用装客户端）；`WORKBUDDY_GROWTH=0` 只签到 |
-| `aiworld/daily.py` | 每天定时 `20 8 * * *` | `AIW=手机号#密码[#备注]`（多账号 `&`）；仅查询 + 领服务器产出，`AIW_CLAIM=0` 只查询；首次先 `--dry-run` |
+| `aiworld/daily.py` | 每天定时 `20 8 * * *` | `AIW=手机号#密码[#备注]`（多账号 `&`，兼容 `手机号----密码`）；`AIW_TASK=daily\|server\|assets`，`AIW_DELAY_MIN` / `AIW_DELAY_MAX` 看广告间隔、`AIW_CHANNELS` 渠道、`AIW_CONCURRENCY` 并发、`AIW_PROXY_API` 代理；首次先 `--dry-run` |
 
 ---
 
@@ -167,6 +167,7 @@ ql repo https://github.com/WillpowerJin/ql-scripts.git "hifiti|xijiu|quark|bilib
 …/baidu/daily.py            ← 百度推荐官金币任务
 …/cmcc/daily.py              ← 中国移动每日签到
 …/workbuddy/daily.py         ← WorkBuddy 签到 + 成长中心
+…/aiworld/daily.py           ← AI世界每日任务/服务器产出/资产查询
 ```
 
 不应把 `pull_token.py` 建成任务（黑名单已排除）。
