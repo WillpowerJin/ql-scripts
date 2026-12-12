@@ -30,7 +30,7 @@
 | [telecom_rights](./telecom_rights/) | `daily.py` | 电信等级会员权益：准点查询/兑换话费等权益（依赖 `telecom_common`） | [README](./telecom_rights/README.md) |
 | [bing](./bing/) | `daily.py` | 必应积分（国内版）：Cookie 登录 + 每日搜索/每日集/问答/精选任务 + 领取积分 + Bark | [README](./bing/README.md) |
 | [kugou](./kugou/) | `daily.py` | 酷狗概念版：token 多账号 + 签到/满链任务/1105 循环/翻牌/福利中心 + Bark | [README](./kugou/README.md) |
-| [huazhu](./huazhu/) | `daily.py` | 华住会：userToken 每日签到 + 积分/连签查询（Bark / PushPlus / 青龙通知） | [README](./huazhu/README.md) |
+| [huazhu](./huazhu/) | `daily.py` | 华住会：签到 + 积分/连签查询（**风控适配**：同盾 deviceToken + 极验验证码人工过，辅助页一键完成） | [README](./huazhu/README.md) |
 | [ikea](./ikea/) | `daily.py` | 宜家家居：IKEA Token 每日签到（可选 `pull_token.py` 手机提取 Token） | [README](./ikea/README.md) |
 | [sfsy](./sfsy/) | `daily.py` | 顺丰速运：APP/小程序签到 + 积分任务 + 生活特权（积分页 Cookie） | [README](./sfsy/README.md) |
 | [1kf](./1kf/) | `daily.py` | 1KF 会员中心：Cookie 签到 + 可选抽奖 + 积分兑换余额（**一人一号**） | [README](./1kf/README.md) |
@@ -64,7 +64,7 @@
 | `telecom_rights/daily.py` | 每天定时 `58 23 * * *` | `TELECOM_RIGHTS_ACCOUNTS=手机号#服务密码#AndroidID[#备注]`；依赖文件填 `telecom_common`；首次先 `--dry-run` |
 | `bing/daily.py` | 每天两次 `20 8,20 * * *` | `BING_COOKIE`（兼容原变量 `by`）；签到需必应 App；超时建议 ≥20min |
 | `kugou/daily.py` | 每天定时 `5 0 * * *` | `KUGOU_ACCOUNTS` 或 `KGGNB=备注#token#userid[#mid#dfid#devid]`；默认含 1105 循环，超时建议 ≥6h，快速跑用 `--once` |
-| `huazhu/daily.py` | 每天定时 `15 8 * * *` | `HZ_TOKEN=userToken`（多账号 `&`）；首次抓包获取 userToken |
+| `huazhu/daily.py` | 每天定时 `15 8 * * *` | `HZ_TOKEN=userToken`（多账号 `&`）；**2026-12 起签到接口强制同盾 deviceToken + 极验验证码**：deviceToken 自动获取并持久化，极验需人工点一次（辅助页 URL 会推送），只查状态加 `--check` |
 | `ikea/daily.py` | 每天定时 `20 8 * * *` | `IKEA_TOKEN=JWT`（多账号 `&`）；`pull_token.py` 仅本地用，订阅黑名单排除 |
 | `sfsy/daily.py` | 每天定时 `0 8 * * *` | `sfsyUrl` / `SFSY_COOKIE` / `SFSY_ACCOUNTS`；Cookie 失效需重新抓积分页 |
 | `1kf/daily.py` | 每天定时 `0 8 * * *` | `KF_ACCOUNTS` 或 `KF_COOKIE`（浏览器 Cookie）；抽奖默认关，积分 ≥20 自动兑余额 |

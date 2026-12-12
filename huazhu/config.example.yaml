@@ -20,6 +20,17 @@ timeout: 20             # 请求超时时间 (秒)
 inter_account_delay: 3  # 多账号之间的执行间隔 (秒)
 token_file: ""          # 可选：token 本地持久化文件，开启后若服务端下发新 token 会自动滑动续期更新
 
+# 同盾设备指纹 deviceToken（2026-12 起签到接口强制校验，缺了会被 9002 拦截）
+# 留空时：首次运行会起本地辅助页让你在浏览器里生成，并自动写入 device_token_file
+device_token: ""
+device_token_file: ""   # 留空默认 <状态目录>/device_token.txt（青龙 /ql/data/huazhu，本地 huazhu/state）
+
+# 本地辅助页（取 deviceToken / 人工过极验验证码）
+helper:
+  host: "0.0.0.0"       # 监听地址；只想本机访问就填 127.0.0.1
+  port: 8765            # 被占用时自动顺延 1~9
+  wait_seconds: 300     # 等待人工完成的最长秒数
+
 # 通知配置（可选）
 # 与仓库中其它脚本（kuailefeng / fun 等）兼容
 bark:

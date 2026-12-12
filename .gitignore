@@ -86,6 +86,9 @@ tangguo/state/
 tangguo/_selftest.py
 tangguo/_selftest.out
 
+# 华住会本地状态（同盾 deviceToken 缓存，含设备指纹）
+huazhu/state/
+
 # IDE 元数据 / 编辑器临时文件
 **/.marscode/
 **/*.swp
